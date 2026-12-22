@@ -11,12 +11,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.views.MapView
 
 class GnssViewModel(app: Application) : AndroidViewModel(app) {
-    private val gnss = GnssRepository(app)
+    private val gnss = GnssRepository.get(app)
     val maps = OfflineMapManager(app)
 
     val fix: StateFlow<Fix?> = gnss.fix
@@ -59,20 +60,34 @@ class GnssViewModel(app: Application) : AndroidViewModel(app) {
     val guide = RouteGuide(app, viewModelScope) { maps.isOnline() }
 
     init {
+        // Roda no Dispatchers.IO (ver GnssRepository): rota, radar e trilha não pesam na main thread.
         gnss.onFix = { f ->
             guide.onFix(f)
             if (_recording.value) {
                 val p = TrackPoint(f.lat, f.lon, f.altitudeM, f.timeMs)
-                _trail.value = _trail.value + p
+                _trail.update { it + p }
                 viewModelScope.launch(diskQueue) { maps.appendTrail(p) }
             }
         }
     }
 
     fun hasPermission() = gnss.hasPermission()
-    // ponytail: GNSS para no ON_STOP (tela apagada = trilha pausa); upgrade: foreground service de localização
-    fun startGnss() { gnss.start(); refreshOnline() }
-    fun stopGnss() = gnss.stop()
+    /** App visível: sobe o serviço em primeiro plano, que liga o GNSS. */
+    fun startGnss() { GnssTrackingService.start(getApplication<Application>()); refreshOnline() }
+
+    /**
+     * App saiu da tela. Se há trilha gravando ou navegação ativa, o serviço continua (notificação fixa);
+     * senão, desliga o GNSS para poupar bateria.
+     */
+    fun stopGnss() {
+        if (_recording.value || guide.navigating.value) return
+        stopTracking()
+    }
+
+    private fun stopTracking() {
+        GnssTrackingService.stop(getApplication<Application>())
+        gnss.stop() // cobre o caso em que o serviço não pôde subir e o GNSS foi ligado direto
+    }
 
     fun toggle(c: Constellation) {
         _filter.value = _filter.value.let { if (c in it) it - c else it + c }
@@ -116,5 +131,10 @@ class GnssViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    override fun onCleared() { gnss.stop(); guide.shutdown() }
+    override fun onCleared() {
+        gnss.onFix = null
+        stopTracking()
+        guide.shutdown()
+        maps.close()
+    }
 }

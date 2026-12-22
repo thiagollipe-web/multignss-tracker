@@ -36,20 +36,22 @@ class RouteGuide(context: Context, private val scope: CoroutineScope, private va
     val limit: StateFlow<Int?> = _limit.asStateFlow()
     private val _camera = MutableStateFlow<Pair<Camera, Double>?>(null)
     val camera: StateFlow<Pair<Camera, Double>?> = _camera.asStateFlow()
-    private var road: RoadData? = null
-    private var roadFor: Place? = null
-    private val passed = mutableSetOf<Camera>()
-    private var warnedCamera: Camera? = null
+    // onFix chega no Dispatchers.IO enquanto a UI chama search/clear na main: estado compartilhado
+    // fica visível entre threads (@Volatile) e o conjunto aceita escrita concorrente.
+    @Volatile private var road: RoadData? = null
+    @Volatile private var roadFor: Place? = null
+    private val passed: MutableSet<Camera> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    @Volatile private var warnedCamera: Camera? = null
 
     private val _arrived = MutableStateFlow(false)
     val arrived: StateFlow<Boolean> = _arrived.asStateFlow()
     fun dismissArrived() { _arrived.value = false }
 
-    private var here: LatLon? = null
-    private var lastReroute = 0L
-    private var spokenStep = -1
-    private var warnedStep = -1
-    private var routeJob: Job? = null
+    @Volatile private var here: LatLon? = null
+    @Volatile private var lastReroute = 0L
+    @Volatile private var spokenStep = -1
+    @Volatile private var warnedStep = -1
+    @Volatile private var routeJob: Job? = null
 
     private var ttsReady = false
     private lateinit var tts: TextToSpeech

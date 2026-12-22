@@ -11,10 +11,16 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 enum class Constellation(val label: String, val country: String) {
     GLONASS("GLONASS", "Rússia"),
@@ -53,11 +59,26 @@ data class Fix(
     val timeMs: Long,
 )
 
-/** Lê satélites e posição direto do chip GNSS (sem Play Services, sem internet). */
-class GnssRepository(context: Context) {
+/**
+ * Lê satélites e posição direto do chip GNSS (sem Play Services, sem internet).
+ *
+ * Uma instância por processo ([get]): a Activity e o [GnssTrackingService] leem o mesmo fluxo.
+ * Nada roda na main thread: o sistema entrega os callbacks numa [HandlerThread] própria e o
+ * processamento (montar a lista de satélites, converter Location em Fix, avisar quem ouve)
+ * acontece em corrotinas no [Dispatchers.IO] com [SupervisorJob], para que uma falha num
+ * coletor não derrube o outro.
+ */
+class GnssRepository private constructor(context: Context) {
     private val app = context.applicationContext
     private val lm = app.getSystemService(LocationManager::class.java)
-    private val main = Handler(Looper.getMainLooper())
+    private val callbackThread = HandlerThread("gnss-callbacks").apply { start() }
+    private val callbackHandler = Handler(callbackThread.looper)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // Status bruto: só o mais recente importa (o radar redesenha 1x/s); o antigo é descartado.
+    private val rawStatus = MutableSharedFlow<GnssStatus>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    // Posições: cada uma vira ponto de trilha, então guardamos uma folga antes de descartar.
+    private val rawLocation = MutableSharedFlow<Location>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     private val _satellites = MutableStateFlow<List<Satellite>>(emptyList())
     val satellites: StateFlow<List<Satellite>> = _satellites.asStateFlow()
@@ -66,33 +87,46 @@ class GnssRepository(context: Context) {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    private var running = false
-    var onFix: ((Fix) -> Unit)? = null
+    @Volatile private var running = false
+    /** Chamado no Dispatchers.IO a cada posição nova. Não toque em View daqui. */
+    @Volatile var onFix: ((Fix) -> Unit)? = null
 
-    private val statusCallback = object : GnssStatus.Callback() {
-        override fun onSatelliteStatusChanged(status: GnssStatus) {
-            _satellites.value = (0 until status.satelliteCount).mapNotNull { i ->
-                val c = Constellation.from(status.getConstellationType(i)) ?: return@mapNotNull null
-                Satellite(
-                    constellation = c,
-                    svid = status.getSvid(i),
-                    cn0DbHz = status.getCn0DbHz(i),
-                    elevationDeg = status.getElevationDegrees(i),
-                    azimuthDeg = status.getAzimuthDegrees(i),
-                    carrierHz = carrier(status, i),
-                    usedInFix = status.usedInFix(i),
-                )
+    init {
+        scope.launch {
+            rawStatus.collect { status ->
+                runCatching { parse(status) }.onSuccess { _satellites.value = it }
             }
         }
+        scope.launch {
+            rawLocation.collect { l ->
+                val f = l.toFix()
+                _fix.value = f
+                runCatching { onFix?.invoke(f) } // erro de quem ouve não mata o fluxo de posições
+            }
+        }
+    }
+
+    private fun parse(status: GnssStatus): List<Satellite> = (0 until status.satelliteCount).mapNotNull { i ->
+        val c = Constellation.from(status.getConstellationType(i)) ?: return@mapNotNull null
+        Satellite(
+            constellation = c,
+            svid = status.getSvid(i),
+            cn0DbHz = status.getCn0DbHz(i),
+            elevationDeg = status.getElevationDegrees(i),
+            azimuthDeg = status.getAzimuthDegrees(i),
+            carrierHz = carrier(status, i),
+            usedInFix = status.usedInFix(i),
+        )
+    }
+
+    // Os callbacks só repassam o dado bruto; o trabalho fica com os coletores acima.
+    private val statusCallback = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) { rawStatus.tryEmit(status) }
         override fun onStopped() { _satellites.value = emptyList() }
     }
 
     private val locationListener = object : LocationListener {
-        override fun onLocationChanged(l: Location) {
-            val f = l.toFix()
-            _fix.value = f
-            onFix?.invoke(f)
-        }
+        override fun onLocationChanged(l: Location) { rawLocation.tryEmit(l) }
         override fun onProviderDisabled(provider: String) { _error.value = "GPS desligado nas configurações" }
         override fun onProviderEnabled(provider: String) { _error.value = null }
         @Deprecated("API < 29") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
@@ -102,12 +136,13 @@ class GnssRepository(context: Context) {
         PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission") // checado em hasPermission()
+    @Synchronized
     fun start() {
         if (running || !hasPermission()) return
         try {
             if (!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) _error.value = "GPS desligado nas configurações"
-            lm.registerGnssStatusCallback(statusCallback, main)
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, UPDATE_MS, 0f, locationListener, Looper.getMainLooper())
+            lm.registerGnssStatusCallback(statusCallback, callbackHandler)
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, UPDATE_MS, 0f, locationListener, callbackThread.looper)
             running = true
         } catch (e: SecurityException) {
             _error.value = "Permissão de localização negada"
@@ -116,6 +151,7 @@ class GnssRepository(context: Context) {
         }
     }
 
+    @Synchronized
     fun stop() {
         if (!running) return
         lm.unregisterGnssStatusCallback(statusCallback)
@@ -137,6 +173,11 @@ class GnssRepository(context: Context) {
 
     companion object {
         private const val UPDATE_MS = 1000L
+
+        @Volatile private var instance: GnssRepository? = null
+
+        fun get(context: Context): GnssRepository =
+            instance ?: synchronized(this) { instance ?: GnssRepository(context).also { instance = it } }
 
         /** Nome da banda a partir da frequência da portadora. */
         fun band(hz: Float?): String {
