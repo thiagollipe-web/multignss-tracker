@@ -1,6 +1,7 @@
 package com.thigas.multignss
 
 import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -86,7 +87,10 @@ private fun App(vm: GnssViewModel = viewModel()) {
 
     if (!granted) {
         PermissionScreen {
-            ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            // Android 13+: sem isto a notificação do serviço fica oculta (o rastreio funciona igual)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms += Manifest.permission.POST_NOTIFICATIONS
+            ask.launch(perms.toTypedArray())
         }
         return
     }

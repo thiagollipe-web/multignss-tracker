@@ -11,12 +11,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.views.MapView
 
 class GnssViewModel(app: Application) : AndroidViewModel(app) {
-    private val gnss = GnssRepository(app)
+    private val gnss = GnssRepository.get(app)
     val maps = OfflineMapManager(app)
 
     val fix: StateFlow<Fix?> = gnss.fix
@@ -58,21 +59,55 @@ class GnssViewModel(app: Application) : AndroidViewModel(app) {
 
     val guide = RouteGuide(app, viewModelScope) { maps.isOnline() }
 
+    // Gravar um ponto (checar, somar à lista, enfileirar no disco) e limpar a trilha não podem se
+    // intercalar: sem a trava, um ponto lido antes do "Limpar" voltava à lista e recriava o arquivo.
+    private val trailLock = Any()
+
+    @Volatile private var visible = false
+
     init {
+        // Roda no Dispatchers.IO (ver GnssRepository): rota, radar e trilha não pesam na main thread.
         gnss.onFix = { f ->
             guide.onFix(f)
-            if (_recording.value) {
-                val p = TrackPoint(f.lat, f.lon, f.altitudeM, f.timeMs)
-                _trail.value = _trail.value + p
-                viewModelScope.launch(diskQueue) { maps.appendTrail(p) }
+            synchronized(trailLock) {
+                if (_recording.value) {
+                    val p = TrackPoint(f.lat, f.lon, f.altitudeM, f.timeMs)
+                    _trail.update { it + p }
+                    viewModelScope.launch(diskQueue) { maps.appendTrail(p) }
+                }
+            }
+        }
+        // App fora da tela: quando a navegação termina (chegada) e não há trilha gravando,
+        // o serviço não tem mais motivo para rodar.
+        viewModelScope.launch {
+            combine(_recording, guide.navigating) { rec, nav -> rec || nav }.collect { needed ->
+                if (!needed && !visible) stopTracking()
             }
         }
     }
 
     fun hasPermission() = gnss.hasPermission()
-    // ponytail: GNSS para no ON_STOP (tela apagada = trilha pausa); upgrade: foreground service de localização
-    fun startGnss() { gnss.start(); refreshOnline() }
-    fun stopGnss() = gnss.stop()
+    /** App visível: sobe o serviço em primeiro plano, que liga o GNSS. */
+    fun startGnss() {
+        visible = true
+        GnssTrackingService.start(getApplication<Application>())
+        refreshOnline()
+    }
+
+    /**
+     * App saiu da tela. Se há trilha gravando ou navegação ativa, o serviço continua (notificação fixa);
+     * senão, desliga o GNSS para poupar bateria.
+     */
+    fun stopGnss() {
+        visible = false
+        if (_recording.value || guide.navigating.value) return
+        stopTracking()
+    }
+
+    private fun stopTracking() {
+        GnssTrackingService.stop(getApplication<Application>())
+        gnss.stop() // cobre o caso em que o serviço não pôde subir e o GNSS foi ligado direto
+    }
 
     fun toggle(c: Constellation) {
         _filter.value = _filter.value.let { if (c in it) it - c else it + c }
@@ -81,9 +116,11 @@ class GnssViewModel(app: Application) : AndroidViewModel(app) {
     fun setRecording(on: Boolean) { _recording.value = on }
 
     fun clearTrail() {
-        _recording.value = false
-        _trail.value = emptyList()
-        viewModelScope.launch(diskQueue) { maps.clearTrail() }
+        synchronized(trailLock) {
+            _recording.value = false
+            _trail.value = emptyList()
+            viewModelScope.launch(diskQueue) { maps.clearTrail() } // fila única: fica depois de qualquer append já enfileirado
+        }
     }
 
     fun setOfflineOnly(on: Boolean) { _offlineOnly.value = on }
@@ -116,5 +153,10 @@ class GnssViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    override fun onCleared() { gnss.stop(); guide.shutdown() }
+    override fun onCleared() {
+        gnss.onFix = null
+        stopTracking()
+        guide.shutdown()
+        maps.close()
+    }
 }

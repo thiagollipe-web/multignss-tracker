@@ -106,7 +106,7 @@ fun NavScreen(vm: GnssViewModel, modifier: Modifier) {
     var centered by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
 
-    // tela acesa enquanto navega (o GNSS para quando o app sai da tela)
+    // tela acesa enquanto navega (com a tela apagada, o GnssTrackingService mantém o GNSS)
     val view = LocalView.current
     DisposableEffect(navigating) {
         view.keepScreenOn = navigating
@@ -127,7 +127,7 @@ fun NavScreen(vm: GnssViewModel, modifier: Modifier) {
                     return true
                 }
             }))
-        }
+        }.also(vm.maps::attach) // teto de tiles em RAM + limpeza sob pressão de memória
     }
     // rota amarela com contorno escuro: aparece em qualquer fundo
     val casing = remember { Polyline(map).apply { outlinePaint.color = Color(0xFF1A1A1A).toArgb(); outlinePaint.strokeWidth = 22f; outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND } }
@@ -162,7 +162,7 @@ fun NavScreen(vm: GnssViewModel, modifier: Modifier) {
         }
         owner.lifecycle.addObserver(obs)
         map.onResume()
-        onDispose { owner.lifecycle.removeObserver(obs); map.onPause(); map.onDetach() }
+        onDispose { owner.lifecycle.removeObserver(obs); map.onPause(); vm.maps.detach(map); map.onDetach() }
     }
 
     // quando a rota chega, enquadra ela inteira
