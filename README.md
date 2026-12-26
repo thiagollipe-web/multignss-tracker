@@ -12,7 +12,7 @@ Mascote: **Orbi**, um satélite amarelo (feliz, piscando, dormindo à noite, ale
 
 - **Satélites & Radar**: skyplot, CN0, elevação, azimute, banda (L1/E1/B1C, G1, B1I, L5/E5a…), filtro por constelação, GPS como referência.
 - **Mapa Offline** (osmdroid/OpenStreetMap): cache de tiles, `.mbtiles`/`.zip`/`.sqlite`, baixar área (estilo Topo), trilha gravada em tempo real, exportar/importar GPX.
-- **Navegar**: busca de endereço (Nominatim) ou segurar o dedo no mapa, rota por carro/bike/a pé (OSRM do FOSSGIS), seta de manobra, faixas, prévia “depois”, voz em pt-BR, recálculo ao sair da rota, aviso de radar e limite de velocidade (Overpass/OSM), modo noite.
+- **Navegar**: busca de endereço (Nominatim) ou segurar o dedo no mapa, rota por carro/bike/a pé (OSRM do FOSSGIS), seta de manobra, faixas, prévia “depois”, voz em pt-BR, recálculo ao sair da rota, aviso de radar, lombada, pedágio, passagem de nível e queda de limite (Overpass/OSM), voz completa/essencial/muda, alertas próprios salvos só no celular, modo noite.
 
 ## Compilar
 

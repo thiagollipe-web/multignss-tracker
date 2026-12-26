@@ -8,7 +8,11 @@ import com.thigas.multignss.isNight
 import org.osmdroid.views.overlay.TilesOverlay
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import com.thigas.multignss.AlertKind
 import com.thigas.multignss.Turn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import org.osmdroid.views.overlay.milestones.MilestoneManager
 import org.osmdroid.views.overlay.milestones.MilestonePathDisplayer
 import org.osmdroid.views.overlay.milestones.MilestonePixelDistanceLister
@@ -173,7 +177,11 @@ fun NavScreen(vm: GnssViewModel, modifier: Modifier) {
     val guideSat by vm.guideSat.collectAsStateWithLifecycle()
     val limit by g.limit.collectAsStateWithLifecycle()
     val arrived by g.arrived.collectAsStateWithLifecycle()
-    val camera by g.camera.collectAsStateWithLifecycle()
+    val alert by g.alert.collectAsStateWithLifecycle()
+    val limitDrop by g.limitDrop.collectAsStateWithLifecycle()
+    val voice by g.voice.collectAsStateWithLifecycle()
+    val mine by g.mine.collectAsStateWithLifecycle()
+    var marking by remember { mutableStateOf(false) }
     val night = isNight(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
     val cardBg = if (night) Color(0xFF1C1B17) else Color.White
     val cardFg = if (night) Color.White else Color.Black
@@ -198,6 +206,7 @@ fun NavScreen(vm: GnssViewModel, modifier: Modifier) {
                     Constellation.entries.forEach { c -> FilterChip(c == guideSat, { vm.setGuideSat(c) }, { Text(c.label) }) }
                 }
                 Text("Dica: segure o dedo no mapa para escolher o destino.", fontSize = 12.sp, color = Color.Gray)
+                if (mine.isNotEmpty()) TextButton(onClick = g::clearMine) { Text("Apagar meus alertas (${mine.size})") }
                 results.forEach { p ->
                     Text(
                         p.name, maxLines = 2, fontSize = 13.sp,
@@ -287,16 +296,16 @@ fun NavScreen(vm: GnssViewModel, modifier: Modifier) {
                     Text("toque para fechar", fontSize = 11.sp, color = cardSub)
                 }
             }
-            // aviso de radar
-            camera?.let { (c, d) ->
+            // aviso do próximo alerta: vermelho para radar e perigo, escuro para o resto
+            alert?.let { (c, d) ->
                 Row(
                     Modifier.align(Alignment.TopCenter).padding(top = if (r != null) 150.dp else 8.dp)
-                        .background(WARN, RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+                        .background(if (c.kind <= AlertKind.HAZARD) WARN else ON_BANNER, RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Orbi(OrbiMood.ALERT, 30.dp, "Orbi alerta")
                     Spacer(Modifier.width(6.dp))
-                    Text("Radar em ${Navigator.formatDist(d)}" + (c.limitKmh?.let { " · $it km/h" } ?: ""),
+                    Text("${c.kind.label} em ${Navigator.formatDist(d)}" + (c.limitKmh?.let { " · $it km/h" } ?: ""),
                         color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
@@ -325,6 +334,13 @@ fun NavScreen(vm: GnssViewModel, modifier: Modifier) {
                             .semantics { contentDescription = "Limite $lim quilômetros por hora" },
                         contentAlignment = Alignment.Center,
                     ) { Text("$lim", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black) }
+                    Spacer(Modifier.size(6.dp))
+                }
+                limitDrop?.let { d ->
+                    Text(
+                        "Cai para $d", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ON_BANNER,
+                        modifier = Modifier.background(BANNER, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
                     Spacer(Modifier.size(6.dp))
                 }
                 fix?.speedMs?.let { v ->
@@ -357,9 +373,22 @@ fun NavScreen(vm: GnssViewModel, modifier: Modifier) {
             }
             dest?.let { Text("📍 ${it.name}", fontSize = 14.sp, color = cardFg, maxLines = 2, fontWeight = FontWeight.Medium) }
             if (status.isNotEmpty() && !navigating) Text(status, fontSize = 12.sp, color = cardSub)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState())) {
                 if (navigating) Button(onClick = g::stop, colors = ButtonDefaults.buttonColors(containerColor = WARN)) { Text("■ Parar") }
                 else Button(onClick = g::start, enabled = route != null, colors = ButtonDefaults.buttonColors(containerColor = BANNER, contentColor = ON_BANNER)) { Text("▶ Ir agora") }
+                Box {
+                    OutlinedButton(onClick = { marking = true }, enabled = fix != null) { Text("Marcar aqui", color = cardFg) }
+                    DropdownMenu(expanded = marking, onDismissRequest = { marking = false }) {
+                        listOf(AlertKind.HAZARD, AlertKind.CAMERA, AlertKind.BUMP).forEach { k ->
+                            DropdownMenuItem(text = { Text(k.label, fontSize = 18.sp) }, onClick = {
+                                marking = false
+                                val msg = if (g.mark(k)) "${k.label}: salvo só neste celular" else "Não deu para salvar"
+                                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                            })
+                        }
+                    }
+                }
+                OutlinedButton(onClick = g::nextVoice) { Text("Voz: ${voice.label}", color = cardFg) }
                 OutlinedButton(onClick = g::computeRoute, enabled = dest != null) { Text("Recalcular", color = cardFg) }
                 OutlinedButton(onClick = g::clear, enabled = dest != null) { Text("Limpar", color = cardFg) }
             }

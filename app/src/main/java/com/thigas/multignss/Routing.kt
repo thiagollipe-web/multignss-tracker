@@ -164,6 +164,23 @@ object Geo {
         return 2 * R * atan2(sqrt(h), sqrt(1 - h))
     }
 
+    /** Ponto da rota [meters] à frente de [p]; null se a rota acaba antes. */
+    fun ahead(p: LatLon, line: List<LatLon>, meters: Double): LatLon? {
+        if (line.size < 2) return null
+        val seg = (0 until line.size - 1).minByOrNull { distToLine(p, line.subList(it, it + 2)) } ?: return null
+        var left = meters
+        var from = p
+        for (i in seg + 1 until line.size) {
+            val d = dist(from, line[i])
+            if (d >= left && d > 0) {
+                val t = left / d
+                return LatLon(from.lat + (line[i].lat - from.lat) * t, from.lon + (line[i].lon - from.lon) * t)
+            }
+            left -= d; from = line[i]
+        }
+        return null
+    }
+
     /** Distância (m) do ponto até a polyline, em projeção plana local (boa para dezenas de km). */
     fun distToLine(p: LatLon, line: List<LatLon>): Double {
         if (line.isEmpty()) return Double.MAX_VALUE

@@ -16,13 +16,13 @@ import androidx.compose.ui.Modifier
 private const val POLICY = """O MultiGNSS Tracker não tem cadastro, anúncios nem estatísticas de uso. O desenvolvedor não recebe nem guarda seus dados.
 
 NO APARELHO
-Posição, satélites, trilhas e mapas baixados ficam só no seu celular. "Limpar" apaga a trilha; desinstalar apaga tudo. Um GPX exportado fica onde você salvar.
+Posição, satélites, trilhas e mapas baixados ficam só no seu celular, assim como os alertas que você marca. "Limpar" apaga a trilha, "Apagar meus alertas" apaga os alertas; desinstalar apaga tudo. Um GPX exportado fica onde você salvar.
 
 O QUE SAI DO APARELHO
 Só quando você usa a função, por conexão criptografada:
 • Rota: sua posição e o destino vão para routing.openstreetmap.de. Durante a navegação, sair da rota gera um novo pedido.
 • Busca: o texto digitado e a sua região aproximada (nunca a posição exata) vão para nominatim.openstreetmap.org.
-• Radares e limites: pontos da rota vão para servidores Overpass (overpass-api.de, overpass.kumi.systems ou overpass.private.coffee).
+• Radares, lombadas, pedágios e limites: pontos da rota vão para servidores Overpass (overpass-api.de, overpass.kumi.systems ou overpass.private.coffee).
 • Mapas: a área que você vê é pedida ao OpenStreetMap ou ao OpenTopoMap.
 Esses serviços também veem o seu endereço IP e seguem as próprias políticas.
 
