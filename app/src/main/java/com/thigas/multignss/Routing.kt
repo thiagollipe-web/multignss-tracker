@@ -45,8 +45,15 @@ object Routing {
 
     fun search(query: String, near: LatLon?, ua: String): List<Place> {
         val q = URLEncoder.encode(query.trim(), "UTF-8")
-        val bias = near?.let { "&viewbox=${it.lon - 0.5},${it.lat + 0.5},${it.lon + 0.5},${it.lat - 0.5}" } ?: ""
+        val bias = near?.let { "&viewbox=" + viewbox(it) } ?: ""
         return parseNominatim(get("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=$q$bias", ua))
+    }
+
+    /** Região (~110 km) em volta da posição arredondada a 0,1°: a busca não revela onde a pessoa está. */
+    fun viewbox(p: LatLon): String {
+        val lat = Math.round(p.lat * 10) / 10.0
+        val lon = Math.round(p.lon * 10) / 10.0
+        return "%.1f,%.1f,%.1f,%.1f".format(java.util.Locale.US, lon - 0.5, lat + 0.5, lon + 0.5, lat - 0.5)
     }
 
     private fun get(url: String, ua: String): String {
@@ -155,6 +162,23 @@ object Geo {
         val h = sin(dLat / 2).let { it * it } +
             cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) * sin(dLon / 2).let { it * it }
         return 2 * R * atan2(sqrt(h), sqrt(1 - h))
+    }
+
+    /** Ponto da rota [meters] à frente de [p]; null se a rota acaba antes. */
+    fun ahead(p: LatLon, line: List<LatLon>, meters: Double): LatLon? {
+        if (line.size < 2) return null
+        val seg = (0 until line.size - 1).minByOrNull { distToLine(p, line.subList(it, it + 2)) } ?: return null
+        var left = meters
+        var from = p
+        for (i in seg + 1 until line.size) {
+            val d = dist(from, line[i])
+            if (d >= left && d > 0) {
+                val t = left / d
+                return LatLon(from.lat + (line[i].lat - from.lat) * t, from.lon + (line[i].lon - from.lon) * t)
+            }
+            left -= d; from = line[i]
+        }
+        return null
     }
 
     /** Distância (m) do ponto até a polyline, em projeção plana local (boa para dezenas de km). */

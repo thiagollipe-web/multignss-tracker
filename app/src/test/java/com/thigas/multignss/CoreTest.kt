@@ -50,4 +50,10 @@ class CoreTest {
         assertEquals(TrackPoint(1.0, 2.0, null, 5), OfflineMapManager.parseLine("1.0,2.0,,5"))
         assertNull(OfflineMapManager.parseLine("lixo"))
     }
+
+    @Test fun `teto de tiles em RAM segue o heap do aparelho`() {
+        assertEquals(128, OfflineMapManager.tileBudget(256, 256)) // 32 MB / 256 KB por tile
+        assertEquals(OfflineMapManager.MIN_TILES, OfflineMapManager.tileBudget(64, 256)) // aparelho fraco: piso
+        assertEquals(OfflineMapManager.MAX_TILES_IN_MEMORY, OfflineMapManager.tileBudget(1024, 256)) // teto
+    }
 }

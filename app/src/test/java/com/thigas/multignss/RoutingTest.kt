@@ -70,6 +70,11 @@ class RoutingTest {
         assertEquals(111.0, d, 2.0)
     }
 
+    @Test fun `busca envia so a regiao, nao a posicao`() {
+        assertEquals("-47.8,-22.8,-46.8,-23.8", Routing.viewbox(LatLon(-23.26412, -47.29917)))
+        assertEquals(Routing.viewbox(LatLon(-23.26, -47.30)), Routing.viewbox(LatLon(-23.31, -47.27)))
+    }
+
     @Test fun `formatos`() {
         assertEquals("1,5 km", Navigator.formatDist(1500.0))
         assertEquals("120 m", Navigator.formatDist(123.0))

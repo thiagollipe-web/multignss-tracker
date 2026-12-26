@@ -65,7 +65,7 @@ fun MapScreen(vm: GnssViewModel, modifier: Modifier) {
             zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
             isTilesScaledToDpi = true
             overlays.add(CopyrightOverlay(ctx))
-        }
+        }.also(vm.maps::attach) // teto de tiles em RAM + limpeza sob pressão de memória
     }
     val accuracy = remember { Polygon(map).apply { fillPaint.color = 0x33FFC400; outlinePaint.color = 0xFFFFC400.toInt(); outlinePaint.strokeWidth = 2f } }
     val track = remember { Polyline(map).apply { outlinePaint.color = Color(0xFFFFB300).toArgb(); outlinePaint.strokeWidth = 8f } }
@@ -84,7 +84,7 @@ fun MapScreen(vm: GnssViewModel, modifier: Modifier) {
         }
         owner.lifecycle.addObserver(obs)
         map.onResume()
-        onDispose { owner.lifecycle.removeObserver(obs); map.onPause(); map.onDetach() }
+        onDispose { owner.lifecycle.removeObserver(obs); map.onPause(); vm.maps.detach(map); map.onDetach() }
     }
 
     LaunchedEffect(imported) {

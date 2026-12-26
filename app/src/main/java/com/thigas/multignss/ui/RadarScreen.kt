@@ -68,7 +68,8 @@ fun RadarScreen(vm: GnssViewModel, modifier: Modifier) {
         item { FixCard(fix, error) }
         item { Skyplot(sats) }
         if (sats.isEmpty()) item { Text("Procurando satélites… vá para céu aberto.", color = Color.Gray) }
-        items(sats, key = { "${it.constellation}-${it.svid}-${it.carrierHz}" }) { SatRow(it) }
+        items(sats) { SatRow(it) } // sem key: svid repete (GLONASS por canal, chip sem frequência) e key duplicada derruba o app
+        item { PrivacyLink() }
     }
 }
 
