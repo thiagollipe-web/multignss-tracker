@@ -45,8 +45,15 @@ object Routing {
 
     fun search(query: String, near: LatLon?, ua: String): List<Place> {
         val q = URLEncoder.encode(query.trim(), "UTF-8")
-        val bias = near?.let { "&viewbox=${it.lon - 0.5},${it.lat + 0.5},${it.lon + 0.5},${it.lat - 0.5}" } ?: ""
+        val bias = near?.let { "&viewbox=" + viewbox(it) } ?: ""
         return parseNominatim(get("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=$q$bias", ua))
+    }
+
+    /** Região (~110 km) em volta da posição arredondada a 0,1°: a busca não revela onde a pessoa está. */
+    fun viewbox(p: LatLon): String {
+        val lat = Math.round(p.lat * 10) / 10.0
+        val lon = Math.round(p.lon * 10) / 10.0
+        return "%.1f,%.1f,%.1f,%.1f".format(java.util.Locale.US, lon - 0.5, lat + 0.5, lon + 0.5, lat - 0.5)
     }
 
     private fun get(url: String, ua: String): String {

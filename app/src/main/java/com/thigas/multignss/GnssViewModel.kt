@@ -77,20 +77,21 @@ class GnssViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        // App fora da tela: quando a navegação termina (chegada) e não há trilha gravando,
-        // o serviço não tem mais motivo para rodar.
+        gnss.onStopRequested = { setRecording(false); guide.stop() }
+        // O serviço vive só enquanto há trilha gravando ou navegação; fora disso, GNSS só com o app na tela.
         viewModelScope.launch {
             combine(_recording, guide.navigating) { rec, nav -> rec || nav }.collect { needed ->
-                if (!needed && !visible) stopTracking()
+                if (needed) GnssTrackingService.start(app)
+                else { GnssTrackingService.stop(app); if (!visible) gnss.stop() }
             }
         }
     }
 
     fun hasPermission() = gnss.hasPermission()
-    /** App visível: sobe o serviço em primeiro plano, que liga o GNSS. */
     fun startGnss() {
         visible = true
-        GnssTrackingService.start(getApplication<Application>())
+        gnss.start()
+        if (needsBackground()) GnssTrackingService.start(getApplication<Application>()) // volta se o sistema o matou
         refreshOnline()
     }
 
@@ -100,13 +101,14 @@ class GnssViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun stopGnss() {
         visible = false
-        if (_recording.value || guide.navigating.value) return
-        stopTracking()
+        if (!needsBackground()) gnss.stop()
     }
+
+    private fun needsBackground() = _recording.value || guide.navigating.value
 
     private fun stopTracking() {
         GnssTrackingService.stop(getApplication<Application>())
-        gnss.stop() // cobre o caso em que o serviço não pôde subir e o GNSS foi ligado direto
+        gnss.stop()
     }
 
     fun toggle(c: Constellation) {
@@ -154,7 +156,7 @@ class GnssViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        gnss.onFix = null
+        gnss.onFix = null; gnss.onStopRequested = null
         stopTracking()
         guide.shutdown()
         maps.close()

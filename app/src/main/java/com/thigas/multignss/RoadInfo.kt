@@ -20,7 +20,6 @@ object RoadInfo {
         "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
         "https://overpass.private.coffee/api/interpreter",
-        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     )
     private const val TIMEOUT_MS = 30000
     private const val MAX_POLY_POINTS = 120

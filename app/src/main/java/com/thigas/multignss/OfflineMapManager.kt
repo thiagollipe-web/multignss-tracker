@@ -143,7 +143,7 @@ class OfflineMapManager(context: Context) : ComponentCallbacks2 {
     fun clearTrail() { trailFile.delete() }
 
     companion object {
-        const val MAX_TILES = 2000
+        const val MAX_TILES = 500 // o OpenTopoMap é voluntário e pede para não sobrecarregar com download em massa
         const val MAX_ZOOM = 17 // teto do pré-download (zooms maiores multiplicam os tiles)
         private const val TILE_PX = 256 // OSM e OpenTopo servem tiles de 256 px
         private const val HEAP_FRACTION = 8 // até 1/8 do heap do app para tiles em RAM

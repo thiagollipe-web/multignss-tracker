@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 /** Destino, rota, navegação passo a passo com voz e recálculo ao sair da rota. */
 class RouteGuide(context: Context, private val scope: CoroutineScope, private val online: () -> Boolean) {
     private val app = context.applicationContext
-    private val ua = "${app.packageName}/0.2 (Android)"
+    private val ua = "${app.packageName}/${app.packageManager.getPackageInfo(app.packageName, 0).versionName} (Android)"
 
     private val _destination = MutableStateFlow<Place?>(null)
     val destination: StateFlow<Place?> = _destination.asStateFlow()
@@ -129,6 +129,7 @@ class RouteGuide(context: Context, private val scope: CoroutineScope, private va
     fun stop() { _navigating.value = false; tts.stop() }
 
     fun clear() {
+        routeJob?.cancel() // senão a rota pedida antes reaparece depois do "Limpar"
         stop()
         _route.value = null; _nav.value = null; _destination.value = null; _status.value = ""
         road = null; roadFor = null; _limit.value = null; _camera.value = null; _arrived.value = false

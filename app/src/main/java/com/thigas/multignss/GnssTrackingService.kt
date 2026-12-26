@@ -11,10 +11,10 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
 
 /**
- * Mantém o GNSS ligado com o app em segundo plano (tela apagada, outro app na frente).
+ * Mantém o GNSS ligado com o app em segundo plano, só enquanto há trilha gravando ou navegação
+ * (a Play exige que o serviço nasça de uma ação do usuário e termine junto com ela).
  * Serviço em primeiro plano do tipo `location` + notificação fixa: sem isso, Android 8+
  * corta a localização em background e Android 12+ pode matar o processo.
  */
@@ -24,6 +24,7 @@ class GnssTrackingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            GnssRepository.get(this).onStopRequested?.invoke()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -47,7 +48,6 @@ class GnssTrackingService : Service() {
     }
 
     override fun onDestroy() {
-        GnssRepository.get(this).stop()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
@@ -58,9 +58,9 @@ class GnssTrackingService : Service() {
     private fun buildNotification() = run {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL_ID) == null) {
-            // Alta prioridade, mas sem som nem vibração: avisa uma vez e fica fixa.
+            // Fixa e discreta: sem som, sem vibração, sem saltar na tela.
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Rastreamento GNSS", NotificationManager.IMPORTANCE_HIGH).apply {
+                NotificationChannel(CHANNEL_ID, "Rastreamento GNSS", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "Mostra que o GPS segue ativo com o app em segundo plano"
                     setSound(null, null)
                     enableVibration(false)
@@ -76,10 +76,10 @@ class GnssTrackingService : Service() {
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle("MultiGNSS Tracker")
-            .setContentText("Rastreando satélites e posição em segundo plano")
+            .setContentText("Usando sua localização para gravar a trilha ou navegar")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(open)
@@ -92,10 +92,13 @@ class GnssTrackingService : Service() {
         private const val NOTIFICATION_ID = 42
         private const val ACTION_STOP = "com.thigas.multignss.STOP_TRACKING"
 
-        /** Chame com o app visível (ON_START): Android 12+ recusa iniciar a partir do background. */
+        /**
+         * Chame com o app visível. startService comum, e não startForegroundService: este derruba o app
+         * se o serviço for parado antes de virar primeiro plano (tocar "Gravar" e "Parar" rápido).
+         */
         fun start(context: Context) {
             try {
-                ContextCompat.startForegroundService(context, Intent(context, GnssTrackingService::class.java))
+                context.startService(Intent(context, GnssTrackingService::class.java))
             } catch (e: RuntimeException) {
                 // Sem serviço: o GNSS ainda funciona com o app aberto via GnssRepository.start()
                 GnssRepository.get(context).start()

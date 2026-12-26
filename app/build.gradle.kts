@@ -5,18 +5,34 @@ plugins {
 }
 android {
     namespace = "com.thigas.multignss"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.thigas.multignss"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 10
-        versionName = "0.6.3"
+        targetSdk = 36 // exigido pela Play desde 31/08/2026
+        versionCode = 11
+        versionName = "0.7.0"
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    buildTypes { release { isMinifyEnabled = false } }
+    // Chave de upload só por variável de ambiente (nunca no repositório). Sem ela, o release sai sem assinatura.
+    signingConfigs {
+        System.getenv("KEYSTORE_FILE")?.let { ks ->
+            create("release") {
+                storeFile = file(ks)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))

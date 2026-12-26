@@ -90,6 +90,8 @@ class GnssRepository private constructor(context: Context) {
     @Volatile private var running = false
     /** Chamado no Dispatchers.IO a cada posição nova. Não toque em View daqui. */
     @Volatile var onFix: ((Fix) -> Unit)? = null
+    /** Botão "Parar" da notificação: quem grava/navega encerra. */
+    @Volatile var onStopRequested: (() -> Unit)? = null
 
     init {
         scope.launch {

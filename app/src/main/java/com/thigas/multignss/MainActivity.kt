@@ -1,9 +1,13 @@
 package com.thigas.multignss
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +49,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.thigas.multignss.ui.MapScreen
 import com.thigas.multignss.ui.NavScreen
+import com.thigas.multignss.ui.PrivacyLink
 import com.thigas.multignss.ui.RadarScreen
 
 val RadarColors = darkColorScheme(
@@ -67,8 +72,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun App(vm: GnssViewModel = viewModel()) {
     var granted by remember { mutableStateOf(vm.hasPermission()) }
+    val activity = LocalActivity.current
+    // negada de vez (ou só "aproximada"): o Android não mostra mais o pedido; o caminho é a tela de ajustes
+    var blocked by rememberSaveable { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         granted = vm.hasPermission()
+        blocked = !granted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION) == false
         if (granted) vm.startGnss()
     }
 
@@ -86,7 +95,11 @@ private fun App(vm: GnssViewModel = viewModel()) {
     }
 
     if (!granted) {
-        PermissionScreen {
+        PermissionScreen(blocked) {
+            if (blocked) {
+                activity?.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
+                return@PermissionScreen
+            }
             val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             // Android 13+: sem isto a notificação do serviço fica oculta (o rastreio funciona igual)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms += Manifest.permission.POST_NOTIFICATIONS
@@ -116,7 +129,7 @@ private fun App(vm: GnssViewModel = viewModel()) {
 }
 
 @Composable
-private fun PermissionScreen(onAsk: () -> Unit) {
+private fun PermissionScreen(blocked: Boolean, onAsk: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -129,10 +142,17 @@ private fun PermissionScreen(onAsk: () -> Unit) {
         Text("MultiGNSS Tracker", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(16.dp))
         Text(
-            "Para ler os satélites GLONASS, Galileo e BeiDou direto do chip do celular, o app precisa da permissão de localização precisa. Nada sai do aparelho.",
+            "O app usa sua localização precisa para ler os satélites, mostrar você no mapa, gravar trilhas e navegar. " +
+                "Trilha e navegação continuam com a tela apagada, com aviso na notificação, até você parar.\n\n" +
+                "Ao calcular uma rota, sua posição e o destino vão para servidores do OpenStreetMap. A trilha fica só no aparelho.",
             textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onBackground,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onAsk) { Text("Permitir localização") }
+        if (blocked) Text(
+            "A localização precisa está negada. Abra os ajustes e escolha Permissões > Localização > Usar local preciso.",
+            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 12.dp),
+        )
+        Button(onClick = onAsk) { Text(if (blocked) "Abrir ajustes" else "Permitir localização") }
+        PrivacyLink()
     }
 }
